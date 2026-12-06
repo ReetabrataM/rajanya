@@ -8,12 +8,10 @@ Featuring fireworks (`peony`, `ring`, `willow`), twinkling stars, a lit city sky
 ## Run Locally
 
 ```bash
-npm start
-# or
-node server.js
+npx serve .
 ```
 
-Then open [http://localhost:3000](http://localhost:3000).
+Then open the local URL printed in your terminal.
 
 ## Controls
 
