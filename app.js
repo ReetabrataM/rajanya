@@ -748,24 +748,16 @@
       const { W, H } = this;
       const bgCtx = this.bgCanvas.getContext("2d");
       const grad = bgCtx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0.0, "rgb(2, 5, 11)");
-      grad.addColorStop(0.55, "rgb(5, 18, 28)");
-      grad.addColorStop(1.0, "rgb(12, 38, 52)");
+      grad.addColorStop(0.0, "rgb(3, 4, 12)");
+      grad.addColorStop(0.6, "rgb(8, 7, 24)");
+      grad.addColorStop(1.0, "rgb(34, 14, 58)");
       bgCtx.fillStyle = grad;
-      bgCtx.fillRect(0, 0, W, H);
-
-      // Subtle aurora glow behind the skyline/portrait
-      const aurora = bgCtx.createRadialGradient(W * 0.5, H * 0.42, Math.min(W, H) * 0.06, W * 0.5, H * 0.48, Math.max(W, H) * 0.65);
-      aurora.addColorStop(0, "rgba(40, 140, 160, 0.16)");
-      aurora.addColorStop(0.5, "rgba(18, 70, 100, 0.08)");
-      aurora.addColorStop(1, "rgba(0, 0, 0, 0)");
-      bgCtx.fillStyle = aurora;
       bgCtx.fillRect(0, 0, W, H);
 
       // Radial vignette
       const vig = bgCtx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.3, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
       vig.addColorStop(0, "rgba(0,0,0,0)");
-      vig.addColorStop(1, "rgba(0,0,0,0.48)");
+      vig.addColorStop(1, "rgba(0,0,0,0.42)");
       bgCtx.fillStyle = vig;
       bgCtx.fillRect(0, 0, W, H);
 
@@ -1139,14 +1131,15 @@
 
   let musicMutedByUser = false;
   const syncMusicBtn = () => {
-    btnMusic.textContent = bgm && !bgm.paused ? "Music: On" : "Music: Off";
+    btnMusic.textContent = musicMutedByUser ? "Music: Off" : "Music: On";
   };
   const tryPlayMusic = () => {
     if (!bgm || musicMutedByUser) return;
+    bgm.muted = false;
     const p = bgm.play();
     if (p && typeof p.then === "function") {
       p.then(syncMusicBtn).catch(() => {
-        btnMusic.textContent = "Music: Tap to Play";
+        syncMusicBtn();
       });
     } else {
       syncMusicBtn();
@@ -1158,6 +1151,7 @@
   };
   window.addEventListener("pointerdown", unlockAudio, { once: true });
   window.addEventListener("keydown", unlockAudio, { once: true });
+  window.addEventListener("touchstart", unlockAudio, { once: true });
 
   const img = new Image();
   img.onerror = () => {
