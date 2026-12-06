@@ -970,7 +970,8 @@
 
       // Combine drone + firework layers
       const compCtx = this.compCanvas.getContext("2d");
-      compCtx.globalCompositeOperation = "copy";
+      compCtx.globalCompositeOperation = "source-over";
+      compCtx.clearRect(0, 0, W, H);
       compCtx.drawImage(this.trailD, 0, 0);
       compCtx.globalCompositeOperation = "lighter";
       compCtx.drawImage(this.trailF, 0, 0);
@@ -978,21 +979,23 @@
 
       // Compose final frame: background + sharp layer + 2 bloom passes + skyline
       const { ctx } = this;
-      ctx.globalCompositeOperation = "copy";
+      ctx.globalCompositeOperation = "source-over";
       ctx.drawImage(this.bgCanvas, 0, 0);
       ctx.globalCompositeOperation = "lighter";
       ctx.drawImage(this.compCanvas, 0, 0);
 
       // Bloom pass 1 (div=5)
       const b1Ctx = this.bloom1.getContext("2d");
-      b1Ctx.globalCompositeOperation = "copy";
+      b1Ctx.globalCompositeOperation = "source-over";
+      b1Ctx.clearRect(0, 0, this.bloom1.width, this.bloom1.height);
       b1Ctx.drawImage(this.compCanvas, 0, 0, this.bloom1.width, this.bloom1.height);
       ctx.globalAlpha = 125 / 255;
       ctx.drawImage(this.bloom1, 0, 0, W, H);
 
       // Bloom pass 2 (div=14)
       const b2Ctx = this.bloom2.getContext("2d");
-      b2Ctx.globalCompositeOperation = "copy";
+      b2Ctx.globalCompositeOperation = "source-over";
+      b2Ctx.clearRect(0, 0, this.bloom2.width, this.bloom2.height);
       b2Ctx.drawImage(this.compCanvas, 0, 0, this.bloom2.width, this.bloom2.height);
       ctx.globalAlpha = 150 / 255;
       ctx.drawImage(this.bloom2, 0, 0, W, H);
@@ -1016,7 +1019,9 @@
   const btnFull = document.getElementById("btn-full");
 
   const img = new Image();
-  img.crossOrigin = "anonymous";
+  img.onerror = () => {
+    phaseLabel.textContent = "Failed to load portrait image (assets/rajanya.jpg).";
+  };
   img.onload = () => {
     const portrait = buildPortraitFromImage(img, TARGET_DRONES);
     const show = new DroneShow(canvas, portrait);
