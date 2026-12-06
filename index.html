@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rajanya — Night-Sky Drone Light Show</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="show"></canvas>
+
+  <div id="hud" class="hud">
+    <div class="hud-left">
+      <span class="badge">DRONE SHOW</span>
+      <span id="phase-label" class="phase-label">Launching Swarm...</span>
+    </div>
+    <div class="hud-controls">
+      <button id="btn-play" title="Pause / Resume (Space)">Pause</button>
+      <button id="btn-restart" title="Restart (R)">Restart</button>
+      <button id="btn-color" title="Cycle Drone Color (C)">Color: Warm</button>
+      <button id="btn-shot" title="Save Screenshot (S)">Screenshot</button>
+      <button id="btn-full" title="Fullscreen (F)">Fullscreen</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
