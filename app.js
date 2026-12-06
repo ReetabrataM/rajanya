@@ -903,8 +903,8 @@
       if (t < T_SPHERE_START) return "Swirling Vortex";
       if (t < T_SPHERE_FORMED) return "Forming Glowing Sphere...";
       if (t < T_FACE_START) return "Glowing Sphere";
-      if (t < T_FACE_FORMED) return "Morphing into Rajanya...";
-      return "Rajanya — Night-Sky Portrait";
+      if (t < T_FACE_FORMED) return "Morphing...";
+      return "Skyline & Stars";
     }
 
     resetTrails() {
@@ -1120,6 +1120,8 @@
   // --------------------------------------------------------------------------
   const canvas = document.getElementById("show");
   const bgm = document.getElementById("bgm");
+  const startOverlay = document.getElementById("start-overlay");
+  const btnStart = document.getElementById("btn-start");
   const hud = document.getElementById("hud");
   const phaseLabel = document.getElementById("phase-label");
   const btnPlay = document.getElementById("btn-play");
@@ -1139,36 +1141,11 @@
     bgm.volume = 1.0;
     const p = bgm.play();
     if (p && typeof p.then === "function") {
-      p.then(syncMusicBtn).catch(() => {
-        // Fallback: start muted playback immediately, then attempt unmute
-        bgm.muted = true;
-        const pm = bgm.play();
-        if (pm && typeof pm.then === "function") {
-          pm.then(() => {
-            bgm.muted = false;
-            if (bgm.paused) bgm.muted = true;
-            syncMusicBtn();
-          }).catch(syncMusicBtn);
-        }
-      });
+      p.then(syncMusicBtn).catch(syncMusicBtn);
     } else {
       syncMusicBtn();
     }
   };
-  tryPlayMusic();
-  if (bgm) {
-    bgm.addEventListener("canplaythrough", () => {
-      if (bgm.paused && !musicMutedByUser) tryPlayMusic();
-    }, { once: true });
-  }
-  const unlockAudio = () => {
-    if (!bgm || musicMutedByUser) return;
-    if (bgm.muted || bgm.paused) tryPlayMusic();
-  };
-  window.addEventListener("pointerdown", unlockAudio, { once: true });
-  window.addEventListener("keydown", unlockAudio, { once: true });
-  window.addEventListener("touchstart", unlockAudio, { once: true });
-  window.addEventListener("click", unlockAudio, { once: true });
 
   const img = new Image();
   img.onerror = () => {
@@ -1179,15 +1156,32 @@
     const show = new DroneShow(canvas, portrait);
 
     let t = 0;
-    let paused = false;
+    let started = false;
+    let paused = true;
     let lastTs = performance.now();
+
+    function startShow() {
+      if (started) return;
+      started = true;
+      paused = false;
+      t = 0;
+      lastTs = performance.now();
+      show.resetTrails();
+      if (startOverlay) startOverlay.classList.add("dismissed");
+      if (hud) hud.classList.remove("hidden");
+      tryPlayMusic();
+    }
+
+    if (btnStart) {
+      btnStart.addEventListener("click", startShow);
+    }
 
     function frame(ts) {
       const dt = Math.min((ts - lastTs) / 1000, 0.05);
       lastTs = ts;
-      if (!paused) t += dt;
-      show.render(t, paused ? 0 : dt);
-      phaseLabel.textContent = show.getPhaseLabel(t);
+      if (started && !paused) t += dt;
+      show.render(t, started && !paused ? dt : 0);
+      phaseLabel.textContent = started ? show.getPhaseLabel(t) : "Ready";
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
@@ -1278,6 +1272,13 @@
     btnFull.addEventListener("click", toggleFull);
 
     window.addEventListener("keydown", (e) => {
+      if (!started) {
+        if (e.code === "Space" || e.key === "Enter") {
+          e.preventDefault();
+          startShow();
+        }
+        return;
+      }
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();

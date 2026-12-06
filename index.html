@@ -3,17 +3,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rajanya — Night-Sky Drone Light Show</title>
+  <title>Rajanya</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="show"></canvas>
-  <audio id="bgm" src="assets/song.mp3" autoplay loop preload="auto"></audio>
+  <audio id="bgm" src="assets/song.mp3" loop preload="auto"></audio>
 
-  <div id="hud" class="hud">
+  <div id="start-overlay" class="start-overlay">
+    <div class="start-card">
+      <div class="start-orbit" aria-hidden="true">
+        <span class="orbit-dot d1"></span>
+        <span class="orbit-dot d2"></span>
+        <span class="orbit-dot d3"></span>
+      </div>
+      <p class="start-eyebrow">NIGHT SKY DRONE SHOW</p>
+      <h1 class="start-title">For Rajanya</h1>
+      <button id="btn-start" class="btn-start" type="button">
+        <span class="btn-start-glow" aria-hidden="true"></span>
+        <span class="btn-start-label">✦ Launch the Show ✦</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="hud" class="hud hidden">
     <div class="hud-left">
       <span class="badge">DRONE SHOW</span>
-      <span id="phase-label" class="phase-label">Launching Swarm...</span>
+      <span id="phase-label" class="phase-label">Ready</span>
     </div>
     <div class="hud-controls">
       <button id="btn-play" title="Pause / Resume (Space)">Pause</button>
