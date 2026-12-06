@@ -6,22 +6,22 @@
   // --------------------------------------------------------------------------
   const PHOTO_SRC = "assets/rajanya.jpg";
   const DRONE_NAME = "RAJANYA";
-  const TARGET_DRONES = 7000;
-  const DARK_CUT = 16; // % of darkest pixels left empty
+  const TARGET_DRONES = 9000;
+  const DARK_CUT = 8; // % of darkest pixels left empty
 
-  const T_LAUNCH = 3.2;        // drones rise from the ground into the swarm
-  const T_VORTEX_END = 6.6;    // swirling swarm
-  const T_SPHERE_START = 6.6;  // swarm -> sphere
-  const T_SPHERE_FORMED = 9.6;
-  const T_SPHERE_END = 13.6;   // sphere rotates
-  const T_FACE_START = 13.6;   // sphere -> portrait
-  const T_FACE_FORMED = 18.2;
-  const FIREWORK_START = 7.0;
+  const T_LAUNCH = 2.0;        // drones rise from the ground into the swarm
+  const T_VORTEX_END = 4.0;    // swirling swarm
+  const T_SPHERE_START = 4.0;  // swarm -> sphere
+  const T_SPHERE_FORMED = 6.2;
+  const T_SPHERE_END = 8.4;    // sphere rotates
+  const T_FACE_START = 8.4;    // sphere -> portrait
+  const T_FACE_FORMED = 11.4;
+  const FIREWORK_START = 4.5;
   const CAM_D = 2.3;           // camera distance (perspective strength)
 
   const WARM = [1.0, 0.80, 0.70];
   const WHITE = [1.0, 0.97, 0.92];
-  const COLOR_MODES = ["warm", "photo", "white"];
+  const COLOR_MODES = ["photo", "warm", "white"];
 
   const BAYER = [
     [0 / 16, 8 / 16, 2 / 16, 10 / 16],
@@ -160,16 +160,19 @@
   }
 
   function buildPortraitFromImage(img, targetN) {
-    const maxDim = 640;
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-    const w = Math.max(2, Math.round(img.width * scale));
-    const h = Math.max(2, Math.round(img.height * scale));
+    // Focus on face, hair, and upper shoulders (trim lower coat area)
+    const srcW = img.width;
+    const srcH = Math.round(img.height * 0.84);
+    const maxDim = 480;
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    const w = Math.max(2, Math.round(srcW * scale));
+    const h = Math.max(2, Math.round(srcH * scale));
 
     const off = document.createElement("canvas");
     off.width = w;
     off.height = h;
     const octx = off.getContext("2d", { willReadFrequently: true });
-    octx.drawImage(img, 0, 0, w, h);
+    octx.drawImage(img, 0, 0, srcW, srcH, 0, 0, w, h);
     const data = octx.getImageData(0, 0, w, h).data;
 
     const rgb = new Float32Array(w * h * 3);
@@ -177,12 +180,11 @@
     const mask = new Uint8Array(w * h);
 
     // Soft oval mask centered on subject (prevents rectangular edges)
-    const cx = w * 0.5;
-    const cy = h * 0.49;
-    const rx = w * 0.48;
-    const ry = h * 0.48;
+    const cx = w * 0.52;
+    const cy = h * 0.50;
+    const rx = w * 0.47;
+    const ry = h * 0.49;
 
-    const maskedLums = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const idx = y * w + x;
@@ -193,16 +195,66 @@
         rgb[idx * 3] = r;
         rgb[idx * 3 + 1] = g;
         rgb[idx * 3 + 2] = b;
-        const l = 0.299 * r + 0.587 * g + 0.114 * b;
-        lum[idx] = l;
+        lum[idx] = 0.299 * r + 0.587 * g + 0.114 * b;
 
         const nx = (x - cx) / rx;
         const ny = (y - cy) / ry;
         if (nx * nx + ny * ny <= 1.0) {
           mask[idx] = 1;
-          maskedLums.push(l);
         }
       }
+    }
+
+    // Flood-fill background from top & upper-side borders so wall/trees around head are removed
+    const bgVisited = new Uint8Array(w * h);
+    const queue = [];
+    const trySeed = (sx, sy) => {
+      const sIdx = sy * w + sx;
+      if (bgVisited[sIdx]) return;
+      const sr = data[sIdx * 4], sg = data[sIdx * 4 + 1], sb = data[sIdx * 4 + 2];
+      // Only flood-fill bright/neutral background pixels (avoid eating dark hair)
+      if (0.299 * sr + 0.587 * sg + 0.114 * sb < 95) return;
+      bgVisited[sIdx] = 1;
+      queue.push(sIdx, sr, sg, sb);
+    };
+    for (let k = 0; k <= 8; k++) {
+      const fx = Math.min(w - 1, Math.floor((k / 8) * (w - 1)));
+      trySeed(fx, 0);
+    }
+    for (let k = 0; k <= 4; k++) {
+      const fy = Math.min(Math.floor(h * 0.55), Math.floor((k / 4) * h * 0.55));
+      trySeed(0, fy);
+      trySeed(w - 1, fy);
+    }
+    let head = 0;
+    const bgThresh = 46;
+    while (head < queue.length) {
+      const idx = queue[head++];
+      const sr = queue[head++];
+      const sg = queue[head++];
+      const sb = queue[head++];
+      mask[idx] = 0;
+      const x = idx % w;
+      const y = (idx / w) | 0;
+      const neighbors = [];
+      if (x > 0) neighbors.push(idx - 1);
+      if (x < w - 1) neighbors.push(idx + 1);
+      if (y > 0) neighbors.push(idx - w);
+      if (y < h * 0.72) neighbors.push(idx + w);
+      for (let n = 0; n < neighbors.length; n++) {
+        const ni = neighbors[n];
+        if (bgVisited[ni]) continue;
+        const nr = data[ni * 4], ng = data[ni * 4 + 1], nb = data[ni * 4 + 2];
+        if (Math.abs(nr - sr) <= bgThresh && Math.abs(ng - sg) <= bgThresh && Math.abs(nb - sb) <= bgThresh) {
+          bgVisited[ni] = 1;
+          queue.push(ni, sr, sg, sb);
+        }
+      }
+    }
+
+    const maskedLums = [];
+    for (let i = 0; i < w * h; i++) {
+      if (mask[i]) maskedLums.push(lum[i]);
     }
 
     // Tone stretch + local contrast so eyes, glasses & hair pop
@@ -213,11 +265,11 @@
     for (let i = 0; i < w * h; i++) {
       toneBase[i] = Math.max(0, Math.min(1, (lum[i] - lo) / span));
     }
-    const blur = boxBlurGray(toneBase, w, h, Math.max(w, h) / 45);
+    const blur = boxBlurGray(toneBase, w, h, Math.max(w, h) / 40);
     const tone = new Float32Array(w * h);
     const maskedTones = [];
     for (let i = 0; i < w * h; i++) {
-      const t = Math.max(0, Math.min(1, toneBase[i] + 1.1 * (toneBase[i] - blur[i])));
+      const t = Math.max(0, Math.min(1, toneBase[i] + 1.35 * (toneBase[i] - blur[i])));
       tone[i] = t;
       if (mask[i]) maskedTones.push(t);
     }
@@ -248,7 +300,7 @@
 
     let loS = 1.0;
     let hiS = Math.max(w, h);
-    for (let it = 0; it < 26; it++) {
+    for (let it = 0; it < 18; it++) {
       const mid = (loS + hiS) * 0.5;
       if (keepFor(mid).outX.length > targetN) {
         loS = mid;
@@ -260,8 +312,8 @@
     const { outX, outY, outTv, outCol } = keepFor(sImg);
     const count = outX.length;
 
-    const PH = 1.18;
-    const sc = Math.min(PH / h, 0.90 / w);
+    const PH = 1.28;
+    const sc = Math.min(PH / h, 0.96 / w);
     const xs = new Float32Array(count);
     const ys = new Float32Array(count);
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -308,12 +360,12 @@
       const r = outCol[i * 3];
       const g = outCol[i * 3 + 1];
       const b = outCol[i * 3 + 2];
-      const m = Math.max(r, g, b, 0.35);
-      photoCol[i * 3] = 0.65 * (r / m) + 0.35 * WARM[0];
-      photoCol[i * 3 + 1] = 0.65 * (g / m) + 0.35 * WARM[1];
-      photoCol[i * 3 + 2] = 0.65 * (b / m) + 0.35 * WARM[2];
+      const m = Math.max(r, g, b, 0.25);
+      photoCol[i * 3] = 0.80 * (r / m) + 0.20 * WARM[0];
+      photoCol[i * 3 + 1] = 0.80 * (g / m) + 0.20 * WARM[1];
+      photoCol[i * 3 + 2] = 0.80 * (b / m) + 0.20 * WARM[2];
 
-      bri[i] = 0.45 + 0.55 * Math.max(0, Math.min(1, outTv[i]));
+      bri[i] = 0.35 + 0.65 * Math.max(0, Math.min(1, outTv[i]));
     }
 
     return { pts, photoCol, bri, spacing: sImg * sc, yMin, yMax };
@@ -863,9 +915,9 @@
       this.computePositions(t);
 
       // Camera sway
-      const sway = sstep((t - T_FACE_START - 1.5) / 4.0);
-      const yaw = 0.17 * Math.sin(0.55 * (t - T_FACE_START)) * sway + 0.05 * Math.sin(0.4 * t);
-      const pitch = 0.04 * Math.sin(0.43 * t) * sway;
+      const sway = sstep((t - T_FACE_START - 1.0) / 3.0);
+      const yaw = 0.09 * Math.sin(0.50 * (t - T_FACE_START)) * sway + 0.04 * Math.sin(0.4 * t);
+      const pitch = 0.03 * Math.sin(0.43 * t) * sway;
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const cp = Math.cos(pitch), sp = Math.sin(pitch);
 
@@ -895,8 +947,8 @@
       // Sort back-to-front
       this.order.sort((a, b) => this.sz[b] - this.sz[a]);
 
-      const ww = sstep((t - 7.5) / 2.5);
-      const tw = sstep((t - T_FACE_START - 1.0) / (T_FACE_FORMED - T_FACE_START));
+      const ww = sstep((t - 4.5) / 2.0);
+      const tw = sstep((t - T_FACE_START - 0.6) / (T_FACE_FORMED - T_FACE_START));
       const launchFade = Math.max(0, Math.min(1, t / 0.6));
       const mode = COLOR_MODES[this.colorModeIdx];
       const wySweep = 0.75 - ((t - T_FACE_FORMED) % 5.5) * 0.42;
