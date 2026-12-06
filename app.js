@@ -1136,22 +1136,39 @@
   const tryPlayMusic = () => {
     if (!bgm || musicMutedByUser) return;
     bgm.muted = false;
+    bgm.volume = 1.0;
     const p = bgm.play();
     if (p && typeof p.then === "function") {
       p.then(syncMusicBtn).catch(() => {
-        syncMusicBtn();
+        // Fallback: start muted playback immediately, then attempt unmute
+        bgm.muted = true;
+        const pm = bgm.play();
+        if (pm && typeof pm.then === "function") {
+          pm.then(() => {
+            bgm.muted = false;
+            if (bgm.paused) bgm.muted = true;
+            syncMusicBtn();
+          }).catch(syncMusicBtn);
+        }
       });
     } else {
       syncMusicBtn();
     }
   };
   tryPlayMusic();
+  if (bgm) {
+    bgm.addEventListener("canplaythrough", () => {
+      if (bgm.paused && !musicMutedByUser) tryPlayMusic();
+    }, { once: true });
+  }
   const unlockAudio = () => {
-    if (bgm && bgm.paused && !musicMutedByUser) tryPlayMusic();
+    if (!bgm || musicMutedByUser) return;
+    if (bgm.muted || bgm.paused) tryPlayMusic();
   };
   window.addEventListener("pointerdown", unlockAudio, { once: true });
   window.addEventListener("keydown", unlockAudio, { once: true });
   window.addEventListener("touchstart", unlockAudio, { once: true });
+  window.addEventListener("click", unlockAudio, { once: true });
 
   const img = new Image();
   img.onerror = () => {
