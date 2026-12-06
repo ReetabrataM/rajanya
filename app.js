@@ -21,7 +21,7 @@
 
   const WARM = [1.0, 0.80, 0.70];
   const WHITE = [1.0, 0.97, 0.92];
-  const COLOR_MODES = ["photo", "warm", "white"];
+  const COLOR_MODES = ["white", "warm", "photo"];
 
   const BAYER = [
     [0 / 16, 8 / 16, 2 / 16, 10 / 16],
@@ -698,8 +698,16 @@
       this.sx = new Float32Array(N);
       this.sy = new Float32Array(N);
       this.sz = new Float32Array(N);
+      this.dispX = new Float32Array(N);
+      this.dispY = new Float32Array(N);
+      this.cursorGlow = new Float32Array(N);
       this.order = new Int32Array(N);
       for (let i = 0; i < N; i++) this.order[i] = i;
+
+      this.pointerX = 0;
+      this.pointerY = 0;
+      this.pointerActive = false;
+      this.cursorParticles = [];
     }
 
     setupBuffers() {
@@ -740,16 +748,24 @@
       const { W, H } = this;
       const bgCtx = this.bgCanvas.getContext("2d");
       const grad = bgCtx.createLinearGradient(0, 0, 0, H);
-      grad.addColorStop(0.0, "rgb(3, 4, 12)");
-      grad.addColorStop(0.6, "rgb(8, 7, 24)");
-      grad.addColorStop(1.0, "rgb(34, 14, 58)");
+      grad.addColorStop(0.0, "rgb(2, 5, 11)");
+      grad.addColorStop(0.55, "rgb(5, 18, 28)");
+      grad.addColorStop(1.0, "rgb(12, 38, 52)");
       bgCtx.fillStyle = grad;
+      bgCtx.fillRect(0, 0, W, H);
+
+      // Subtle aurora glow behind the skyline/portrait
+      const aurora = bgCtx.createRadialGradient(W * 0.5, H * 0.42, Math.min(W, H) * 0.06, W * 0.5, H * 0.48, Math.max(W, H) * 0.65);
+      aurora.addColorStop(0, "rgba(40, 140, 160, 0.16)");
+      aurora.addColorStop(0.5, "rgba(18, 70, 100, 0.08)");
+      aurora.addColorStop(1, "rgba(0, 0, 0, 0)");
+      bgCtx.fillStyle = aurora;
       bgCtx.fillRect(0, 0, W, H);
 
       // Radial vignette
       const vig = bgCtx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.3, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
       vig.addColorStop(0, "rgba(0,0,0,0)");
-      vig.addColorStop(1, "rgba(0,0,0,0.42)");
+      vig.addColorStop(1, "rgba(0,0,0,0.48)");
       bgCtx.fillStyle = vig;
       bgCtx.fillRect(0, 0, W, H);
 
@@ -921,6 +937,11 @@
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const cp = Math.cos(pitch), sp = Math.sin(pitch);
 
+      const cursorRadius = U * 0.11;
+      const cursorR2 = cursorRadius * cursorRadius;
+      const cursorActive = t >= T_FACE_FORMED && this.pointerActive;
+      const springBack = Math.exp(-8 * Math.max(dt, 0.001));
+
       for (let i = 0; i < N; i++) {
         const px = this.posBuf[i * 3];
         const py = this.posBuf[i * 3 + 1];
@@ -932,8 +953,35 @@
         const z = py * sp + z1 * cp;
 
         const k = CAM_D / (CAM_D + z);
-        this.sx[i] = W * 0.5 + x * k * U;
-        this.sy[i] = H * 0.47 - y * k * U;
+        let baseX = W * 0.5 + x * k * U;
+        let baseY = H * 0.47 - y * k * U;
+
+        if (cursorActive) {
+          const dx = baseX - this.pointerX;
+          const dy = baseY - this.pointerY;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < cursorR2 && d2 > 1e-3) {
+            const dist = Math.sqrt(d2);
+            const falloff = 1 - dist / cursorRadius;
+            const push = falloff * falloff * U * 0.055;
+            const targetDx = (dx / dist) * push;
+            const targetDy = (dy / dist) * push;
+            this.dispX[i] += (targetDx - this.dispX[i]) * 0.35;
+            this.dispY[i] += (targetDy - this.dispY[i]) * 0.35;
+            this.cursorGlow[i] = Math.max(this.cursorGlow[i], falloff);
+          } else {
+            this.dispX[i] *= springBack;
+            this.dispY[i] *= springBack;
+            this.cursorGlow[i] *= springBack;
+          }
+        } else {
+          this.dispX[i] *= springBack;
+          this.dispY[i] *= springBack;
+          this.cursorGlow[i] *= springBack;
+        }
+
+        this.sx[i] = baseX + this.dispX[i];
+        this.sy[i] = baseY + this.dispY[i];
         this.sz[i] = z;
       }
 
@@ -987,7 +1035,7 @@
         bri *= 1 - 0.40 * depthFade;
         if (t > T_FACE_FORMED) {
           const dy = (this.posBuf[i * 3 + 1] - wySweep) / 0.09;
-          bri *= 1 + 0.32 * Math.exp(-dy * dy);
+          bri *= 1 + 0.32 * Math.exp(-dy * dy) + 0.55 * this.cursorGlow[i];
         }
 
         const scale = bri * 255 * launchFade;
@@ -998,7 +1046,7 @@
         tdCtx.fillRect(ix - rad, iy - rad, dotSize, dotSize);
       }
 
-      // Fireworks + Stars trail buffer (0.90 retention)
+      // Fireworks + Stars + Cursor Stardust trail buffer (0.90 retention)
       this.fw.update(t, dt);
       const tfCtx = this.trailF.getContext("2d");
       tfCtx.globalCompositeOperation = "destination-in";
@@ -1006,6 +1054,23 @@
       tfCtx.fillRect(0, 0, W, H);
       tfCtx.globalCompositeOperation = "source-over";
       this.fw.draw(tfCtx, rad);
+
+      if (this.cursorParticles.length) {
+        const aliveP = [];
+        for (let i = 0; i < this.cursorParticles.length; i++) {
+          const cp = this.cursorParticles[i];
+          cp.x += cp.vx * dt;
+          cp.y += cp.vy * dt;
+          cp.life -= dt;
+          if (cp.life > 0) {
+            const f = cp.life / cp.maxLife;
+            tfCtx.fillStyle = `rgba(${cp.r},${cp.g},${cp.b},${f.toFixed(2)})`;
+            tfCtx.fillRect((cp.x - rad) | 0, (cp.y - rad) | 0, rad * 2 + 1, rad * 2 + 1);
+            aliveP.push(cp);
+          }
+        }
+        this.cursorParticles = aliveP;
+      }
 
       // Stars
       for (let i = 0; i < this.stars.length; i += 4) {
@@ -1062,13 +1127,37 @@
   // Boot & Controls
   // --------------------------------------------------------------------------
   const canvas = document.getElementById("show");
+  const bgm = document.getElementById("bgm");
   const hud = document.getElementById("hud");
   const phaseLabel = document.getElementById("phase-label");
   const btnPlay = document.getElementById("btn-play");
   const btnRestart = document.getElementById("btn-restart");
   const btnColor = document.getElementById("btn-color");
+  const btnMusic = document.getElementById("btn-music");
   const btnShot = document.getElementById("btn-shot");
   const btnFull = document.getElementById("btn-full");
+
+  let musicMutedByUser = false;
+  const syncMusicBtn = () => {
+    btnMusic.textContent = bgm && !bgm.paused ? "Music: On" : "Music: Off";
+  };
+  const tryPlayMusic = () => {
+    if (!bgm || musicMutedByUser) return;
+    const p = bgm.play();
+    if (p && typeof p.then === "function") {
+      p.then(syncMusicBtn).catch(() => {
+        btnMusic.textContent = "Music: Tap to Play";
+      });
+    } else {
+      syncMusicBtn();
+    }
+  };
+  tryPlayMusic();
+  const unlockAudio = () => {
+    if (bgm && bgm.paused && !musicMutedByUser) tryPlayMusic();
+  };
+  window.addEventListener("pointerdown", unlockAudio, { once: true });
+  window.addEventListener("keydown", unlockAudio, { once: true });
 
   const img = new Image();
   img.onerror = () => {
@@ -1093,6 +1182,51 @@
     requestAnimationFrame(frame);
 
     window.addEventListener("resize", () => show.resize());
+
+    const updatePointer = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = show.W / rect.width;
+      const scaleY = show.H / rect.height;
+      const px = (e.clientX - rect.left) * scaleX;
+      const py = (e.clientY - rect.top) * scaleY;
+      show.pointerX = px;
+      show.pointerY = py;
+      show.pointerActive = true;
+      if (t >= T_FACE_FORMED && show.cursorParticles.length < 180) {
+        for (let s = 0; s < 2; s++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 18 + Math.random() * 48;
+          show.cursorParticles.push({
+            x: px,
+            y: py,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 12,
+            life: 0.45 + Math.random() * 0.45,
+            maxLife: 0.9,
+            r: 180 + ((Math.random() * 75) | 0),
+            g: 225 + ((Math.random() * 30) | 0),
+            b: 255,
+          });
+        }
+      }
+    };
+    canvas.addEventListener("pointermove", updatePointer);
+    canvas.addEventListener("pointerdown", updatePointer);
+    canvas.addEventListener("pointerleave", () => {
+      show.pointerActive = false;
+    });
+
+    const toggleMusic = () => {
+      if (!bgm) return;
+      if (bgm.paused) {
+        musicMutedByUser = false;
+        tryPlayMusic();
+      } else {
+        musicMutedByUser = true;
+        bgm.pause();
+        syncMusicBtn();
+      }
+    };
 
     const togglePlay = () => {
       paused = !paused;
@@ -1128,6 +1262,7 @@
     btnPlay.addEventListener("click", togglePlay);
     btnRestart.addEventListener("click", restart);
     btnColor.addEventListener("click", cycleColor);
+    btnMusic.addEventListener("click", toggleMusic);
     btnShot.addEventListener("click", takeShot);
     btnFull.addEventListener("click", toggleFull);
 
@@ -1139,6 +1274,8 @@
         restart();
       } else if (e.key === "c" || e.key === "C") {
         cycleColor();
+      } else if (e.key === "m" || e.key === "M") {
+        toggleMusic();
       } else if (e.key === "s" || e.key === "S") {
         takeShot();
       } else if (e.key === "f" || e.key === "F") {
